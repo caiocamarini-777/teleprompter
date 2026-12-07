@@ -80,17 +80,39 @@ const recording=()=>!!rec&&rec.state!=='inactive';
 let session=false; // true do início da contagem até concluir
 const busy=()=>session||recording()||!!countT;
 
-function constraints(){
-  const v=$('fmt').value==='v';
+// Pede a câmera no formato escolhido. Celulares interpretam largura/altura com o sensor "deitado",
+// então conferimos o que chegou e, se veio trocado, pedimos de novo com as medidas invertidas.
+function constraints(portrait){
+  const long=1920,short=1080;
+  const w=portrait?short:long,h=portrait?long:short;
   return {
-    video:{facingMode:'user',width:{ideal:v?1080:1920},height:{ideal:v?1920:1080},aspectRatio:{ideal:v?9/16:16/9},frameRate:{ideal:30,max:30},resizeMode:'crop-and-scale'},
+    video:{facingMode:'user',width:{ideal:w},height:{ideal:h},aspectRatio:{ideal:w/h},frameRate:{ideal:30,max:30},resizeMode:'crop-and-scale'},
     audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}
   };
+}
+const wantPortrait=()=>$('fmt').value==='v';
+async function dims(s){
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=s;
+  try{await v.play()}catch(e){}
+  for(let i=0;i<40&&!v.videoWidth;i++)await new Promise(r=>setTimeout(r,50));
+  const d={w:v.videoWidth,h:v.videoHeight};v.pause();v.srcObject=null;return d;
+}
+async function getStream(){
+  const want=wantPortrait();
+  let s=await navigator.mediaDevices.getUserMedia(constraints(want));
+  let d=await dims(s);
+  if(d.w&&d.h&&(d.h>d.w)!==want){
+    s.getTracks().forEach(t=>t.stop());
+    s=await navigator.mediaDevices.getUserMedia(constraints(!want)); // medidas invertidas
+    d=await dims(s);
+  }
+  if(d.w&&d.h&&(d.h>d.w)!==want)toast(want?'Esta câmera não grava na vertical; o vídeo sairá na horizontal.':'Esta câmera não grava na horizontal; o vídeo sairá na vertical.',6000);
+  return s;
 }
 async function camOn(){
   if(stream)return true;
   if(!navigator.mediaDevices?.getUserMedia){toast('Este navegador não libera a câmera aqui. Abra pelo endereço https ou localhost.',6000);return false}
-  try{stream=await navigator.mediaDevices.getUserMedia(constraints())}
+  try{stream=await getStream()}
   catch(e){
     stream=null;
     toast(e.name==='NotAllowedError'?'Permissão da câmera negada. Libere nas configurações do navegador.':'Não consegui abrir a câmera: '+(e.message||e.name),6000);
