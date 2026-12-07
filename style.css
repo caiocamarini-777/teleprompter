@@ -20,26 +20,29 @@ button,select,input,textarea{font:inherit;color:inherit}
 .tab.add{color:var(--acc);border-style:dashed}
 
 /* Palco: o texto anda por transform (suave, sem brigar com a rolagem nativa) */
-#stage{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab}
-#txt{max-width:900px;margin:0 auto;padding:32vh 6vw 75vh;font-weight:600;line-height:1.35;will-change:transform}
+#stage{position:fixed;inset:0;z-index:1;overflow:hidden;touch-action:none;cursor:grab}
+#txt{max-width:900px;margin:0 auto;padding:32vh 6vw 75vh;font-weight:600;line-height:1.35;will-change:transform;text-shadow:0 2px 10px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9)}
 #txt p{margin:0 0 1.1em}
 #txt .hook{color:var(--acc)}
 #txt .cue{display:block;font-family:Barlow,Arial,sans-serif;font-size:.4em;font-weight:600;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;margin-bottom:.4em}
 .mirror #stage{transform:scaleX(-1)}
-.guide{position:fixed;left:0;right:0;top:30vh;height:0;border-top:2px solid rgba(78,189,214,.55);pointer-events:none;z-index:2}
+.guide{position:fixed;left:0;right:0;top:30vh;height:0;border-top:2px solid rgba(78,189,214,.55);pointer-events:none;z-index:3}
 .guide::before,.guide::after{content:"";position:absolute;top:-9px;border:8px solid transparent}
 .guide::before{left:0;border-left-color:var(--acc)}
 .guide::after{right:0;border-right-color:var(--acc)}
-.fade{position:fixed;left:0;right:0;pointer-events:none;z-index:1}
+.fade{position:fixed;left:0;right:0;pointer-events:none;z-index:2}
 .fade.a{top:0;height:22vh;background:linear-gradient(var(--bg),transparent)}
 .fade.b{bottom:0;height:30vh;background:linear-gradient(transparent,var(--bg))}
 #count{position:fixed;inset:0;display:none;place-items:center;font-family:Barlow,Arial,sans-serif;font-size:30vw;font-weight:600;color:var(--acc);z-index:9;background:rgba(12,18,22,.88)}
 
 /* Miniatura da câmera: sempre visível e tocando enquanto grava */
-.camwrap{position:fixed;z-index:6;top:calc(70px + env(safe-area-inset-top));right:12px;width:min(26vw,220px);border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--navy)}
-.camwrap video{display:block;width:100%;height:auto;transform:scaleX(-1)}
-.playing .camwrap{top:calc(12px + env(safe-area-inset-top));opacity:.85}
-.camwarn{position:absolute;inset:auto 0 0;background:var(--red);color:#fff;font-size:12px;font-weight:700;text-align:center;padding:4px}
+/* Câmera em tela cheia, atrás do texto, com um véu escuro para o texto continuar legível */
+.camwrap{position:fixed;inset:0;z-index:0;background:var(--bg);pointer-events:none}
+.camwrap video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.camwrap::after{content:"";position:absolute;inset:0;background:rgba(12,18,22,.5)}
+.camon .fade.a{background:linear-gradient(rgba(12,18,22,.75),transparent)}
+.camon .fade.b{background:linear-gradient(transparent,rgba(12,18,22,.8))}
+.camwarn{position:fixed;z-index:8;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--red);color:#fff;font-size:14px;font-weight:700;text-align:center;padding:6px 14px;border-radius:4px}
 .rec{position:fixed;z-index:8;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));display:flex;align-items:center;gap:10px;font-size:22px;font-family:Barlow,Arial,sans-serif;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(12,18,22,.7);padding:6px 14px;border-radius:4px;border:1px solid var(--line)}
 .rec .dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:blink 1s infinite}
 .rec.paused .dot{animation:none;background:var(--dim)}
@@ -88,3 +91,4 @@ dialog::backdrop{background:rgba(12,18,22,.8)}
 .b.txtb{border-color:var(--acc);color:var(--acc)}
 .empty{display:grid;gap:20px;justify-items:center;text-align:center;font-size:24px;font-weight:600;color:var(--dim)}
 .empty p{margin:0}
+.camon .live{background:linear-gradient(transparent,rgba(12,18,22,.9) 45%)}

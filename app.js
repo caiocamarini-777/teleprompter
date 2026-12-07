@@ -261,6 +261,7 @@ function stopAll(){
 function togglePlay(){busy()?stopAll():start()}
 function toggleScroll(){if(countT||!session)return;scrolling?pauseScroll():resumeScroll()}
 function syncButtons(){
+  document.body.classList.toggle('camon',!!stream);
   const rc=recording()||(countT&&camWanted());
   play.textContent=starting?'Abrindo câmera…':busy()?'■ Concluir':(camWanted()?'● Gravar':'▶ Rolar texto');
   play.disabled=starting;
