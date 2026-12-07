@@ -40,7 +40,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 .camwrap video{display:block;width:100%;height:auto;transform:scaleX(-1)}
 .playing .camwrap{top:calc(12px + env(safe-area-inset-top));opacity:.85}
 .camwarn{position:absolute;inset:auto 0 0;background:var(--red);color:#fff;font-size:12px;font-weight:700;text-align:center;padding:4px}
-.rec{position:fixed;z-index:6;top:calc(14px + env(safe-area-inset-top));left:14px;display:flex;align-items:center;gap:8px;font-family:Barlow,Arial,sans-serif;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(12,18,22,.7);padding:4px 12px;border-radius:4px}
+.rec{position:fixed;z-index:8;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));display:flex;align-items:center;gap:10px;font-size:22px;font-family:Barlow,Arial,sans-serif;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(12,18,22,.7);padding:6px 14px;border-radius:4px;border:1px solid var(--line)}
 .rec .dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:blink 1s infinite}
 .rec.paused .dot{animation:none;background:var(--dim)}
 @keyframes blink{50%{opacity:.25}}
@@ -84,3 +84,4 @@ dialog::backdrop{background:rgba(12,18,22,.8)}
 .two{display:grid;grid-template-columns:2fr 1fr;gap:10px}
 .muted{color:var(--dim);font-weight:500;font-size:13px}
 #resv{width:100%;max-height:60vh;background:#000;border-radius:4px}
+.b:disabled{opacity:.5;cursor:default}
