@@ -213,6 +213,7 @@ function showResult(r){
 $('res').addEventListener('close',()=>{
   const v=$('resv');v.pause();v.removeAttribute('src');v.load();
   if(resUrl){URL.revokeObjectURL(resUrl);resUrl=''}
+  if(camWanted())camOn(); // religa a câmera para enquadrar a próxima tomada
 });
 async function requestWake(){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){wakeLock=null}}
 function releaseWake(){try{wakeLock?.release()}catch(e){}wakeLock=null}
@@ -366,4 +367,11 @@ if(location.hash)history.replaceState(null,'',location.pathname+location.search)
 renderTabs();renderText();
 $('fnt').value=store.get('fnt',innerWidth<600?36:52);setFont($('fnt').value);
 syncButtons();
+// Liga a câmera já na abertura, para enquadrar antes de gravar. Se o navegador exigir um toque antes,
+// liga no primeiro toque na tela.
+if(camWanted()){
+  camOn();
+  const first=()=>{if(camWanted()&&!stream&&!busy())camOn()};
+  document.addEventListener('pointerdown',first,{once:true,capture:true});
+}
 }
