@@ -41,8 +41,7 @@ function toast(msg,ms=3500){toastEl.textContent=msg;toastEl.classList.add('on');
 
 /* ---------- Renderização ---------- */
 function renderTabs(){
-  tabs.innerHTML=S.map((s,i)=>`<button class="tab" data-i="${i}" aria-pressed="${i===cur}">${esc(s.t)}${s.d?`<small>${esc(s.d)}</small>`:''}</button>`).join('')
-   +`<button class="tab add" data-act="edit">✎ Editar</button><button class="tab add" data-act="new">＋ Novo</button>`;
+  tabs.innerHTML=S.map((s,i)=>`<button class="tab" data-i="${i}" aria-pressed="${i===cur}">${esc(s.t)}${s.d?`<small>${esc(s.d)}</small>`:''}</button>`).join('');
 }
 function renderText(){
   txt.innerHTML=S[cur].p.map(([k,v])=>k==='hook'
@@ -310,7 +309,8 @@ stage.addEventListener('wheel',e=>{e.preventDefault();setPos(pos+e.deltaY)},{pas
 const ed=$('ed');let edIdx=-1;
 function openEditor(i){
   edIdx=i;const s=i>=0?S[i]:{t:'',d:'',p:[]};
-  $('edh').textContent=i>=0?'Editar roteiro':'Novo roteiro';
+  $('edh').textContent=i>=0?'Editar texto':'Novo texto';
+  if(i<0)s.t='Vídeo '+(S.length+1);
   $('edt').value=s.t;$('edd').value=s.d||'';
   $('edx').value=s.p.map(x=>x[1]).join('\n\n');
   $('edk').checked=i<0||s.p[0]?.[0]==='hook';
@@ -341,6 +341,8 @@ tabs.addEventListener('click',e=>{
   select(+b.dataset.i);
 });
 play.addEventListener('click',togglePlay);
+$('newb').addEventListener('click',()=>{if(!busy())openEditor(-1)});
+$('editb').addEventListener('click',()=>{if(!busy())openEditor(cur)});
 $('lpause').addEventListener('click',toggleScroll);
 $('lstop').addEventListener('click',stopAll);
 $('back').addEventListener('click',()=>{if(!busy()){pauseScroll();setPos(0)}});

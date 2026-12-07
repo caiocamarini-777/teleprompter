@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Teleprompter">
 <link rel="preload" href="assets/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="top"><img class="logo" src="assets/img/logo-oxyn-branco.png" alt="Oxyn Group" width="90" height="32"><nav class="tabs" id="tabs" aria-label="Roteiros"></nav></header>
@@ -32,6 +32,10 @@
 </div>
 
 <div class="ctl">
+  <div class="row">
+    <button class="b txtb" id="newb">＋ Colar texto novo</button>
+    <button class="b" id="editb">✎ Editar este texto</button>
+  </div>
   <div class="row">
     <button class="b" id="back" aria-label="Voltar ao início">⟲ Início</button>
     <button class="b go" id="play">● Gravar</button>
@@ -58,8 +62,8 @@
       <label>Data/nota <input id="edd" maxlength="24" placeholder="ex.: ter 08/12"></label>
     </div>
     <label>Texto <span class="muted">(um parágrafo por bloco, separados por linha em branco)</span>
-      <textarea id="edx" rows="12" required></textarea></label>
-    <label class="chk"><input type="checkbox" id="edk" checked> Primeiro parágrafo é o gancho (em laranja)</label>
+      <textarea id="edx" rows="12" required placeholder="Cole ou digite aqui o texto do vídeo. Deixe uma linha em branco entre os parágrafos."></textarea></label>
+    <label class="chk"><input type="checkbox" id="edk" checked> Primeiro parágrafo é o gancho (em destaque)</label>
     <div class="row end">
       <button class="b danger" value="del" id="eddel">Excluir</button>
       <span class="grow"></span>
@@ -82,6 +86,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
