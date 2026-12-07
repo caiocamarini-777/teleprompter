@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Teleprompter ocamarini</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top" id="tabs" aria-label="Roteiros"></nav>
+
+<div id="stage"><div id="txt"></div></div>
+<div class="fade a"></div><div class="fade b"></div>
+<div class="guide" aria-hidden="true"></div>
+
+<div class="camwrap" id="camwrap" hidden>
+  <video id="cam" playsinline muted autoplay></video>
+  <div class="camwarn" id="camwarn" hidden>Câmera sem imagem</div>
+</div>
+<div class="rec" id="rec" hidden><span class="dot"></span><span id="rect">00:00</span></div>
+<div id="count"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="live" id="live">
+  <button class="b" id="lpause">❚❚ Pausar texto</button>
+  <button class="b stop" id="lstop">■ Concluir</button>
+</div>
+
+<div class="ctl">
+  <div class="row">
+    <button class="b" id="back" aria-label="Voltar ao início">⟲ Início</button>
+    <button class="b go" id="play">● Gravar</button>
+    <button class="b" id="camb" aria-pressed="false">Câmera</button>
+    <select class="b sel" id="fmt" aria-label="Formato do vídeo">
+      <option value="v">Vertical 9:16</option>
+      <option value="h">Horizontal 16:9</option>
+    </select>
+    <button class="b" id="mir" aria-pressed="false">Espelhar</button>
+    <button class="b" id="fs">Tela cheia</button>
+  </div>
+  <div class="row">
+    <label class="sl">Velocidade <input id="spd" type="range" min="1" max="10" step="1" value="4"><output id="spdo">4</output></label>
+    <label class="sl">Fonte <input id="fnt" type="range" min="28" max="80" step="2" value="44"><output id="fnto">44</output></label>
+  </div>
+  <div class="hint">Toque no texto para pausar ou continuar. Arraste para ajustar. Teclado: espaço inicia e pausa, setas mudam a velocidade.</div>
+</div>
+
+<dialog id="ed">
+  <form method="dialog" class="dlg">
+    <h2 id="edh">Roteiro</h2>
+    <div class="two">
+      <label>Título <input id="edt" required maxlength="40"></label>
+      <label>Data/nota <input id="edd" maxlength="24" placeholder="ex.: ter 08/12"></label>
+    </div>
+    <label>Texto <span class="muted">(um parágrafo por bloco, separados por linha em branco)</span>
+      <textarea id="edx" rows="12" required></textarea></label>
+    <label class="chk"><input type="checkbox" id="edk" checked> Primeiro parágrafo é o gancho (em laranja)</label>
+    <div class="row end">
+      <button class="b danger" value="del" id="eddel">Excluir</button>
+      <span class="grow"></span>
+      <button class="b" value="cancel" formnovalidate>Cancelar</button>
+      <button class="b go" value="save">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="res">
+  <div class="dlg">
+    <h2>Vídeo gravado <span class="muted" id="resinfo"></span></h2>
+    <video id="resv" controls playsinline></video>
+    <div class="row end">
+      <button class="b" id="rclose">Descartar</button>
+      <span class="grow"></span>
+      <button class="b" id="rshare" hidden>Compartilhar / Salvar</button>
+      <a class="b go" id="rdl" download>Baixar vídeo</a>
+    </div>
+  </div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
