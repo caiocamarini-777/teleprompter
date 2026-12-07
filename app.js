@@ -40,7 +40,12 @@ function select(i){
 /* ---------- Rolagem: posição em ponto flutuante aplicada por transform ----------
    Sem scrollTop inteiro (que trava em velocidades baixas) e sem briga com a rolagem nativa. */
 let pos=0,scrolling=false,last=0;
-const maxPos=()=>Math.max(0,txt.offsetHeight-stage.clientHeight*.45);
+// Para quando a última linha chega à linha de leitura, no topo.
+const maxPos=()=>{
+  const last=txt.lastElementChild;if(!last)return 0;
+  const cs=getComputedStyle(txt),lh=parseFloat(cs.fontSize)*1.35;
+  return Math.max(0,last.offsetTop+last.offsetHeight-lh-parseFloat(cs.paddingTop)-txt.offsetTop);
+};
 function setPos(p){pos=Math.min(Math.max(0,p),maxPos());txt.style.transform=`translate3d(0,${-pos}px,0)`}
 const speed=()=>+$('spd').value*14; // px por segundo
 function tick(t){

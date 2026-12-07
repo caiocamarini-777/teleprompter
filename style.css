@@ -1,7 +1,7 @@
 /* Identidade Oxyn: azul-marinho profundo, azul Oxyn e lagoa nos destaques, Montserrat + Barlow, cantos retos. */
 @font-face{font-family:"Montserrat";font-style:normal;font-weight:300 800;font-display:swap;src:url("assets/fonts/montserrat-latin.woff2") format("woff2")}
 @font-face{font-family:"Barlow";font-style:normal;font-weight:600;font-display:swap;src:url("assets/fonts/barlow-600-latin.woff2") format("woff2")}
-:root{color-scheme:dark;--bg:#0C1216;--navy:#141C22;--ink:#FFFFFF;--dim:rgba(255,255,255,.62);--acc:#4EBDD6;--pri:#1A82A2;--pri-h:#146B86;--amber:#FFA95B;--red:#E5484D;--bar:#141C22;--line:rgba(255,255,255,.12);--glass:rgba(255,255,255,.04)}
+:root{--read:calc(env(safe-area-inset-top) + 76px);color-scheme:dark;--bg:#0C1216;--navy:#141C22;--ink:#FFFFFF;--dim:rgba(255,255,255,.62);--acc:#4EBDD6;--pri:#1A82A2;--pri-h:#146B86;--amber:#FFA95B;--red:#E5484D;--bar:#141C22;--line:rgba(255,255,255,.12);--glass:rgba(255,255,255,.04)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
@@ -21,17 +21,17 @@ button,select,input,textarea{font:inherit;color:inherit}
 
 /* Palco: o texto anda por transform (suave, sem brigar com a rolagem nativa) */
 #stage{position:fixed;inset:0;z-index:1;overflow:hidden;touch-action:none;cursor:grab}
-#txt{max-width:900px;margin:0 auto;padding:32vh 6vw 75vh;font-weight:600;line-height:1.35;will-change:transform;text-shadow:0 2px 10px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9)}
+#txt{max-width:900px;margin:0 auto;padding:var(--read) 6vw 85vh;font-weight:600;line-height:1.35;will-change:transform;text-shadow:0 2px 10px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9)}
 #txt p{margin:0 0 1.1em}
 #txt .hook{color:var(--acc)}
 #txt .cue{display:block;font-family:Barlow,Arial,sans-serif;font-size:.4em;font-weight:600;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;margin-bottom:.4em}
 .mirror #stage{transform:scaleX(-1)}
-.guide{position:fixed;left:0;right:0;top:30vh;height:0;border-top:2px solid rgba(78,189,214,.55);pointer-events:none;z-index:3}
+.guide{position:fixed;left:0;right:0;top:calc(var(--read) + .2em);height:0;border-top:2px solid rgba(78,189,214,.55);pointer-events:none;z-index:3}
 .guide::before,.guide::after{content:"";position:absolute;top:-9px;border:8px solid transparent}
 .guide::before{left:0;border-left-color:var(--acc)}
 .guide::after{right:0;border-right-color:var(--acc)}
 .fade{position:fixed;left:0;right:0;pointer-events:none;z-index:2}
-.fade.a{top:0;height:22vh;background:linear-gradient(var(--bg),transparent)}
+.fade.a{top:0;height:calc(var(--read) - 10px);background:linear-gradient(var(--bg),transparent)}
 .fade.b{bottom:0;height:30vh;background:linear-gradient(transparent,var(--bg))}
 #count{position:fixed;inset:0;display:none;place-items:center;font-family:Barlow,Arial,sans-serif;font-size:30vw;font-weight:600;color:var(--acc);z-index:9;background:rgba(12,18,22,.88)}
 
