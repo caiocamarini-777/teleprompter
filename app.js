@@ -17,6 +17,17 @@ let cur=0;
 let toastT=0;
 function toast(msg,ms=3500){toastEl.textContent=msg;toastEl.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>toastEl.classList.remove('on'),ms)}
 
+/* ---------- Palavras: cada palavra do texto vira um alvo para o acompanhamento por voz ---------- */
+const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'');
+let W=[],wi=0,shownWi=-1; // W: palavras do texto; wi: próxima palavra a ser falada
+const wrap=s=>s.split(/(\s+)/).map(t=>/\S/.test(t)&&norm(t)?`<span class="w">${esc(t)}</span>`:esc(t)).join('');
+function markWords(){
+  if(shownWi===wi)return;
+  for(let i=0;i<W.length;i++){W[i].el.classList.toggle('done',i<wi);W[i].el.classList.toggle('now',i===wi)}
+  shownWi=wi;
+}
+function setWord(i){wi=Math.max(0,Math.min(i,W.length));markWords()}
+
 /* ---------- Renderização ---------- */
 function renderTabs(){
   tabs.innerHTML=S.map((s,i)=>`<button class="tab" data-i="${i}" aria-pressed="${i===cur}">${esc(s.t)}${s.d?`<small>${esc(s.d)}</small>`:''}</button>`).join('');
@@ -24,11 +35,13 @@ function renderTabs(){
 function renderText(){
   if(!S.length){
     txt.innerHTML=`<div class="empty"><p>Coloque o título e o texto do vídeo para começar.</p><button class="b go" type="button" data-act="new">＋ Colar texto do vídeo</button></div>`;
-    setPos(0);syncButtons?.();return;
+    W=[];wi=0;shownWi=-1;setPos(0);syncButtons?.();return;
   }
   txt.innerHTML=S[cur].p.map(([k,v])=>k==='hook'
-    ?`<p class="hook"><span class="cue">Gancho: firme, olhando para a lente</span>${esc(v)}</p>`
-    :`<p>${esc(v)}</p>`).join('');
+    ?`<p class="hook"><span class="cue">Gancho: firme, olhando para a lente</span>${wrap(v)}</p>`
+    :`<p>${wrap(v)}</p>`).join('');
+  W=[...txt.querySelectorAll('.w')].map(el=>({el,n:norm(el.textContent)}));
+  wi=0;shownWi=-1;markWords();
   setPos(0);
 }
 function select(i){
@@ -37,26 +50,168 @@ function select(i){
   if(location.hash)history.replaceState(null,'',location.pathname+location.search);
 }
 
-/* ---------- Rolagem: posição em ponto flutuante aplicada por transform ----------
-   Sem scrollTop inteiro (que trava em velocidades baixas) e sem briga com a rolagem nativa. */
+/* ---------- Rolagem: posição em ponto flutuante aplicada por transform ---------- */
 let pos=0,scrolling=false,last=0;
+const padTop=()=>parseFloat(getComputedStyle(txt).paddingTop)||0;
 // Para quando a última linha chega à linha de leitura, no topo.
 const maxPos=()=>{
-  const last=txt.lastElementChild;if(!last)return 0;
+  const l=txt.lastElementChild;if(!l)return 0;
   const cs=getComputedStyle(txt),lh=parseFloat(cs.fontSize)*1.35;
-  return Math.max(0,last.offsetTop+last.offsetHeight-lh-parseFloat(cs.paddingTop)-txt.offsetTop);
+  return Math.max(0,l.offsetTop+l.offsetHeight-lh-parseFloat(cs.paddingTop)-txt.offsetTop);
 };
 function setPos(p){pos=Math.min(Math.max(0,p),maxPos());txt.style.transform=`translate3d(0,${-pos}px,0)`}
+// Posição que coloca a linha da palavra i na linha de leitura.
+const wordPos=i=>{const w=W[Math.min(i,W.length-1)];return w?w.el.offsetTop-txt.offsetTop-padTop()-4:pos};
+const wordAtPos=p=>{for(let i=0;i<W.length;i++)if(wordPos(i)>=p-6)return i;return W.length};
 const speed=()=>+$('spd').value*14; // px por segundo
+const voiceMode=()=>$('mode').value==='voz';
 function tick(t){
   if(!scrolling)return;
-  const dt=last?Math.min(.1,(t-last)/1000):0;last=t; // limita saltos se a aba ficar em segundo plano
-  setPos(pos+speed()*dt);
-  if(pos>=maxPos()){pauseScroll();if(!recording())stopAll();return} // gravando: o texto para no fim e a gravação segue até Concluir
+  const dt=last?Math.min(.1,(t-last)/1000):0;last=t;
+  if(engine==='speech'){
+    // Segue a fala: a linha da próxima palavra a ser dita vai suavemente para a linha de leitura.
+    const tg=Math.min(wordPos(wi),maxPos());
+    if(Math.abs(tg-pos)>.5)setPos(pos+(tg-pos)*Math.min(1,dt*5));
+    speechWatch(dt);
+  }else if(engine==='vad'){
+    // Plano B: o texto anda enquanto há voz e para no silêncio.
+    if(talking())setPos(pos+speed()*dt);
+  }else{
+    setPos(pos+speed()*dt);
+    if(pos>=maxPos()){pauseScroll();if(!recording())stopAll();return} // gravando: o texto para no fim e a gravação segue até Concluir
+  }
   requestAnimationFrame(tick);
 }
 function resumeScroll(){if(scrolling)return;scrolling=true;last=0;requestAnimationFrame(tick);syncButtons()}
 function pauseScroll(){scrolling=false;syncButtons()}
+
+/* ---------- Acompanhamento por voz ----------
+   1º: reconhecimento de fala do navegador (pt-BR) casa o que você diz com as palavras do texto.
+   2º (se o reconhecimento não existir ou falhar): o texto anda enquanto há voz no microfone. */
+let engine='auto',recog=null,srBroken=false,srHeardAt=0,voicedS=0;
+let ac=null,an=null,anSrc=null,anBuf=null,noise=.004,lastVoice=0,micExtra=null;
+const getSR=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
+function lev1(a,b){ // distância de edição até 1
+  if(Math.abs(a.length-b.length)>1)return false;
+  let i=0;while(i<a.length&&a[i]===b[i])i++;
+  return a.slice(i+1)===b.slice(i+1)||a.slice(i)===b.slice(i+1)||a.slice(i+1)===b.slice(i);
+}
+function same(a,b){
+  if(!a||!b)return false;if(a===b)return true;
+  if(a.length>=4&&b.length>=4&&(a.startsWith(b)||b.startsWith(a)))return true;
+  return a.length>=5&&b.length>=5&&lev1(a,b);
+}
+// Recebe o que foi ouvido e avança wi até a palavra que casa com o fim da fala.
+function hear(text){
+  const heard=text.split(/\s+/).map(norm).filter(Boolean);
+  if(!heard.length||!W.length)return;
+  const tail=heard.slice(-6);
+  let best=-1,bestScore=0;
+  const from=Math.max(0,wi-2),to=Math.min(W.length-1,wi+40);
+  for(let j=from;j<=to;j++){
+    if(!same(tail[tail.length-1],W[j].n))continue;
+    let s=0,k=tail.length-1,p=j;
+    while(k>=0&&p>=0&&p>j-12){
+      if(same(tail[k],W[p].n)){s+=W[p].n.length>=4?1.5:1;k--;p--}
+      else if(p>0&&same(tail[k],W[p-1].n))p--; // palavra do texto pulada
+      else k--;                                 // palavra falada fora do texto
+    }
+    const score=s-Math.max(0,j-wi)*.04;
+    if(score>bestScore){bestScore=score;best=j}
+  }
+  if(best<0)return;
+  const jump=best-wi;
+  // Saltos curtos bastam uma palavra; saltos longos precisam de uma sequência que confirme.
+  if(jump<=3?bestScore>=1:bestScore>=2.5)setWord(Math.max(wi,best+1));
+}
+function setupMeter(track){
+  if(!ac||!track)return;
+  try{
+    anSrc?.disconnect();
+    anSrc=ac.createMediaStreamSource(new MediaStream([track]));
+    an=ac.createAnalyser();an.fftSize=1024;anBuf=new Float32Array(an.fftSize);
+    anSrc.connect(an);noise=.004;lastVoice=0;
+  }catch(e){an=null}
+}
+function level(){
+  if(!an)return 0;
+  an.getFloatTimeDomainData(anBuf);
+  let s=0;for(let i=0;i<anBuf.length;i++)s+=anBuf[i]*anBuf[i];
+  return Math.sqrt(s/anBuf.length);
+}
+function talking(){
+  const l=level(),now=performance.now();
+  if(l<noise)noise=l;else noise+=(l-noise)*.002; // piso de ruído se ajusta ao ambiente
+  if(l>Math.max(.012,noise*2.5))lastVoice=now;
+  return now-lastVoice<450;
+}
+// Se o reconhecimento não devolve nada enquanto há voz, troca para o plano B.
+function speechWatch(dt){
+  if(!an)return;
+  if(talking())voicedS+=dt;
+  if(voicedS>6&&performance.now()-srHeardAt>6000)toVad('O reconhecimento de voz não respondeu. Agora o texto anda enquanto você fala e para quando você para.');
+}
+function srStart(){
+  const SR=getSR();
+  if(!SR||srBroken)return false;
+  let r;
+  try{r=new SR();r.lang='pt-BR';r.continuous=true;r.interimResults=true;r.maxAlternatives=1}catch(e){return false}
+  r.onresult=e=>{
+    if(recog!==r)return;
+    srHeardAt=performance.now();voicedS=0;
+    if(!scrolling)return;
+    let t='';for(let i=Math.max(0,e.results.length-3);i<e.results.length;i++)t+=' '+e.results[i][0].transcript;
+    hear(t);
+  };
+  r.onerror=e=>{
+    if(recog!==r)return;
+    if(['not-allowed','service-not-allowed','audio-capture','language-not-supported','network'].includes(e.error)){
+      srBroken=true;toVad(e.error==='network'?'O reconhecimento de voz precisa de internet. Agora o texto anda enquanto você fala.':'O navegador não liberou o reconhecimento de voz. Agora o texto anda enquanto você fala.');
+    }
+  };
+  r.onend=()=>{ // o navegador encerra depois de silêncios: religa enquanto a sessão durar
+    if(recog!==r)return;
+    setTimeout(()=>{if(recog===r&&session){try{r.start()}catch(e){}}},150);
+  };
+  recog=r;srHeardAt=performance.now();voicedS=0;
+  try{r.start()}catch(e){recog=null;return false}
+  return true;
+}
+function srStop(){const r=recog;recog=null;if(r){try{r.abort()}catch(e){try{r.stop()}catch(e2){}}}}
+function toVad(msg){
+  if(engine!=='speech')return;
+  srStop();
+  engine=an?'vad':'auto';
+  if(engine==='auto')msg='Sem acesso ao microfone para acompanhar a voz. O texto vai rolar sozinho.';
+  toast(msg,7000);syncButtons();
+}
+// Prepara o medidor de voz (no gesto do usuário, exigência do iPhone para o áudio).
+function audioUnlock(){
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume?.()}catch(e){ac=null}
+}
+async function prepareVoice(){
+  let tr=stream?.getAudioTracks().find(t=>t.readyState==='live');
+  if(!tr){
+    try{micExtra=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});tr=micExtra.getAudioTracks()[0]}
+    catch(e){tr=null}
+  }
+  if(tr){
+    setupMeter(tr);
+    tr.addEventListener('mute',()=>{if(engine==='speech'){srBroken=true;toVad('O reconhecimento de voz disputou o microfone com a gravação. Desliguei o reconhecimento: agora o texto anda enquanto você fala.')}});
+  }
+}
+function beginFollow(){
+  if(!voiceMode()){engine='auto';return}
+  if(srStart())engine='speech';
+  else if(an){engine='vad';if(!getSR())toast('Este navegador não reconhece fala. O texto vai andar enquanto você fala e parar quando você para.',6000)}
+  else{engine='auto';toast('Sem acesso ao microfone para acompanhar a voz. O texto vai rolar sozinho.',6000)}
+}
+function endFollow(){
+  srStop();engine='auto';
+  try{anSrc?.disconnect()}catch(e){}anSrc=null;an=null;
+  if(micExtra){stopTracks(micExtra);micExtra=null}
+  try{ac?.suspend?.()}catch(e){}
+}
 
 /* ---------- Câmera e gravação ---------- */
 const cam=$('cam'),camwrap=$('camwrap'),camb=$('camb'),camwarn=$('camwarn');
@@ -67,16 +222,14 @@ let session=false; // true do início da contagem até concluir
 const busy=()=>session||recording()||!!countT;
 
 // Pede a câmera no formato escolhido. Celulares leem largura/altura com o sensor "deitado" e giram a
-// imagem conforme o aparelho, então neles o pedido vai invertido. Depois conferimos o que chegou na
-// miniatura e só pedimos de novo se ainda veio trocado.
+// imagem conforme o aparelho, então neles o pedido vai invertido. Depois conferimos o que chegou e só
+// pedimos de novo se ainda veio trocado.
 const isPhone=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+const AUDIO={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
 function constraints(portrait){
   const long=1920,short=1080;
   const w=portrait?short:long,h=portrait?long:short;
-  return {
-    video:{facingMode:'user',width:{ideal:w},height:{ideal:h},frameRate:{ideal:30,max:30}},
-    audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}
-  };
+  return {video:{facingMode:'user',width:{ideal:w},height:{ideal:h},frameRate:{ideal:30,max:30}},audio:AUDIO};
 }
 const wantPortrait=()=>$('fmt').value==='v';
 async function attach(s){
@@ -100,6 +253,13 @@ async function getStream(){
   if(d.w&&d.h&&d.w!==d.h&&(d.h>d.w)!==want)toast(want?'Esta câmera só entrega imagem horizontal; o vídeo sairá na horizontal.':'Esta câmera só entrega imagem vertical; o vídeo sairá na vertical.',6000);
   return s;
 }
+function hookEnded(s,t){
+  t.addEventListener('ended',()=>{
+    if(stream!==s)return; // faixa de uma câmera antiga
+    if(recording()){toast('A câmera ou o microfone foi desligado. Salvei o que foi gravado.',6000);finishRec()}
+    else if(t.kind==='video')camOff();
+  });
+}
 let camOpening=null;
 function camOn(){
   if(stream)return Promise.resolve(true);
@@ -114,11 +274,7 @@ function camOn(){
       return false;
     }
     stream=s;
-    s.getTracks().forEach(t=>t.addEventListener('ended',()=>{
-      if(stream!==s)return; // faixa de uma câmera antiga
-      if(recording()){toast('A câmera ou o microfone foi desligado. Salvei o que foi gravado.',6000);finishRec()}
-      else camOff();
-    }));
+    s.getTracks().forEach(t=>hookEnded(s,t));
     watchFrames();
     return true;
   })().finally(()=>{camOpening=null;syncButtons()});
@@ -128,6 +284,27 @@ function camOff(){
   if(recording())return;
   if(stream)stopTracks(stream);
   stream=null;cam.srcObject=null;camwrap.hidden=true;cancelAnimationFrame(frameWatch);syncButtons();
+}
+// Entre uma tomada e outra a câmera fica ligada; só o microfone é solto (para o vídeo gravado tocar
+// com som normal no celular) e religado na próxima gravação.
+function dropAudio(){
+  if(!stream)return;
+  stream.getAudioTracks().forEach(t=>{t.stop();try{stream.removeTrack(t)}catch(e){}});
+}
+async function ensureAudio(){
+  if(!stream)return false;
+  if(stream.getAudioTracks().some(t=>t.readyState==='live'))return true;
+  try{
+    const a=await navigator.mediaDevices.getUserMedia({audio:AUDIO});
+    const t=a.getAudioTracks()[0];
+    if(!t)throw new Error('sem microfone');
+    stream.addTrack(t);hookEnded(stream,t);
+    return true;
+  }catch(e){
+    // Se não der para religar só o microfone, reabre câmera e microfone juntos.
+    camOff();
+    return camOn();
+  }
 }
 // Vigia de quadros: avisa se a câmera parar de mandar imagem (o sintoma "trava e fica só o áudio").
 function watchFrames(){
@@ -140,7 +317,7 @@ function watchFrames(){
     let lt=-1;const f=()=>{if(stream!==mine)return;if(cam.currentTime!==lt){lt=cam.currentTime;lastFrame=performance.now()}frameWatch=requestAnimationFrame(f)};f();
   }
 }
-setInterval(()=>{camwarn.hidden=!(stream&&!document.hidden&&performance.now()-lastFrame>2000)},1000);
+setInterval(()=>{camwarn.hidden=!(stream&&!document.hidden&&!$('res').open&&performance.now()-lastFrame>2000)},1000);
 
 function pickType(){
   if(!window.MediaRecorder)return null;
@@ -196,9 +373,8 @@ function showResult(r){
   const type=full.split(';')[0]||'video/mp4';
   const blob=new Blob(chunks,{type});chunks=[];rec=null;
   stopAll();
+  dropAudio();
   if(!blob.size){toast('Nada foi gravado. Tente de novo.',5000);return}
-  // Solta câmera e microfone antes de tocar: no celular o vídeo não toca direito com o microfone aberto.
-  camOff();
   const ext=type.includes('mp4')?'mp4':'webm';
   const name=`${(S[cur]?.t||'video').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').toLowerCase()||'video'}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.${ext}`;
   if(resUrl)URL.revokeObjectURL(resUrl);
@@ -218,7 +394,11 @@ function showResult(r){
 $('res').addEventListener('close',()=>{
   const v=$('resv');v.pause();v.removeAttribute('src');v.load();
   if(resUrl){URL.revokeObjectURL(resUrl);resUrl=''}
-  if(camWanted())camOn(); // religa a câmera para enquadrar a próxima tomada
+  // Pronto para a próxima tomada: texto no começo e câmera ligada.
+  setPos(0);setWord(0);
+  if(stream){cam.play().catch(()=>{});lastFrame=performance.now()}
+  else if(camWanted())camOn();
+  syncButtons();
 });
 async function requestWake(){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){wakeLock=null}}
 function releaseWake(){try{wakeLock?.release()}catch(e){}wakeLock=null}
@@ -232,15 +412,22 @@ window.addEventListener('unhandledrejection',e=>toast('Erro no app: '+(e.reason?
 /* ---------- Fluxo principal ---------- */
 let starting=false;
 async function start(){
-  if(busy()||starting)return; // um toque duplo não dispara duas contagens
+  if(busy()||starting||$('res').open)return; // um toque duplo não dispara duas contagens
   if(!S.length){openEditor(-1);return}
+  if(voiceMode())audioUnlock();
   starting=true;syncButtons();
   const withCam=camWanted();
   let ok=true;
-  try{if(withCam)ok=await camOn()}catch(e){ok=false}
+  try{
+    if(withCam)ok=await camOn()&&await ensureAudio();
+    if(ok&&voiceMode())await prepareVoice();
+  }catch(e){ok=false}
   starting=false;
   if(!ok){syncButtons();return}
+  // Cada tomada começa do início do texto.
+  setPos(0);setWord(0);
   session=true;document.body.classList.add('playing');requestWake();
+  beginFollow(); // o reconhecimento já começa a ouvir durante a contagem
   let n=3;cnt.style.display='grid';cnt.textContent=n;
   const id=setInterval(()=>{
     n--;if(n>0){cnt.textContent=n;return}
@@ -260,7 +447,7 @@ async function start(){
 function stopAll(){
   if(countT){clearInterval(countT);countT=0;cnt.style.display='none'}
   if(recording()){finishRec();pauseScroll();$('lstop').textContent='Salvando…';return} // showResult chama stopAll de novo
-  session=false;pauseScroll();releaseWake();clockStop();
+  session=false;pauseScroll();endFollow();releaseWake();clockStop();
   document.body.classList.remove('playing');
   syncButtons();
 }
@@ -268,8 +455,9 @@ function togglePlay(){busy()?stopAll():start()}
 function toggleScroll(){if(countT||!session)return;scrolling?pauseScroll():resumeScroll()}
 function syncButtons(){
   document.body.classList.toggle('camon',!!stream);
+  document.body.classList.toggle('voz',voiceMode());
   const rc=recording()||(countT&&camWanted());
-  play.textContent=starting?'Abrindo câmera…':busy()?'■ Concluir':(camWanted()?'● Gravar':'▶ Rolar texto');
+  play.textContent=starting?'Abrindo câmera…':busy()?'■ Concluir':(camWanted()?'● Gravar':'▶ Começar');
   play.disabled=starting;
   $('editb').hidden=!S.length;
   $('newb').textContent=S.length?'＋ Colar texto novo':'＋ Colar texto do vídeo';
@@ -277,8 +465,14 @@ function syncButtons(){
   camb.textContent=camWanted()?'Câmera ligada':'Câmera desligada';
   camb.disabled=starting||busy();
   $('fmt').disabled=!camWanted()||busy()||starting;
+  $('mode').disabled=busy()||starting;
+  $('spdl').hidden=voiceMode()&&!busy();
   $('lpause').textContent=scrolling?'❚❚ Pausar texto':'▶ Continuar texto';
   $('lstop').textContent=rc?'■ Concluir gravação':'■ Parar';
+  const vs=$('vstat');
+  vs.hidden=!(session&&voiceMode());
+  vs.textContent=engine==='speech'?'🎙 Seguindo sua fala':engine==='vad'?'🎙 Anda enquanto você fala':'Rolagem automática';
+  vs.classList.toggle('off',!scrolling);
 }
 
 /* ---------- Toque, arraste e roda do mouse no texto ---------- */
@@ -289,13 +483,15 @@ stage.addEventListener('pointermove',e=>{
   if(Math.abs(dy)>8&&!drag.moved){drag.moved=true;if(scrolling)pauseScroll()}
   if(drag.moved)setPos(drag.p-dy);
 });
+// Depois de arrastar, a voz continua a partir do ponto onde o texto ficou.
+const resync=()=>setWord(wordAtPos(pos));
 stage.addEventListener('pointerup',()=>{
   if(!drag)return;const d=drag;drag=null;
   if(!d.moved){if(busy())toggleScroll()}
-  else if(d.wasScrolling)resumeScroll();
+  else{resync();if(d.wasScrolling)resumeScroll()}
 });
-stage.addEventListener('pointercancel',()=>{const d=drag;drag=null;if(d&&d.moved&&d.wasScrolling)resumeScroll()});
-stage.addEventListener('wheel',e=>{e.preventDefault();setPos(pos+e.deltaY)},{passive:false});
+stage.addEventListener('pointercancel',()=>{const d=drag;drag=null;if(d&&d.moved){resync();if(d.wasScrolling)resumeScroll()}});
+stage.addEventListener('wheel',e=>{e.preventDefault();setPos(pos+e.deltaY);resync()},{passive:false});
 
 /* ---------- Editor de roteiros ---------- */
 const ed=$('ed');let edIdx=-1;
@@ -328,8 +524,6 @@ ed.addEventListener('close',()=>{
 /* ---------- Ligações ---------- */
 tabs.addEventListener('click',e=>{
   const b=e.target.closest('.tab');if(!b)return;
-  if(b.dataset.act==='new'){if(!busy())openEditor(-1);return}
-  if(b.dataset.act==='edit'){if(!busy())openEditor(cur);return}
   select(+b.dataset.i);
 });
 play.addEventListener('click',togglePlay);
@@ -338,19 +532,30 @@ $('editb').addEventListener('click',()=>{if(!busy()&&S.length)openEditor(cur)});
 txt.addEventListener('click',e=>{if(e.target.closest('[data-act=new]')&&!busy())openEditor(-1)});
 $('lpause').addEventListener('click',toggleScroll);
 $('lstop').addEventListener('click',stopAll);
-$('back').addEventListener('click',()=>{if(!busy()){pauseScroll();setPos(0)}});
+$('back').addEventListener('click',()=>{if(!busy()){pauseScroll();setPos(0);setWord(0)}});
 camb.addEventListener('click',()=>{
   const on=!camWanted();store.set('cam',on?'1':'0');
   if(on)camOn();else camOff();
   syncButtons();
 });
 $('fmt').addEventListener('change',e=>{store.set('fmt',e.target.value);if(stream&&!busy()){camOff();camOn()}});
+$('mode').addEventListener('change',e=>{store.set('mode',e.target.value);syncButtons();setHint()});
 $('mir').addEventListener('click',e=>{const on=document.body.classList.toggle('mirror');e.currentTarget.setAttribute('aria-pressed',on);store.set('mir',on?'1':'0')});
 $('fs').addEventListener('click',()=>{try{const d=document;if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen?.()?.catch?.(()=>toast('Tela cheia indisponível neste navegador'))}catch(e){}});
 $('spd').addEventListener('input',e=>{$('spdo').textContent=e.target.value;store.set('spd',e.target.value)});
 $('fnt').addEventListener('input',e=>setFont(e.target.value));
 $('rclose').addEventListener('click',()=>$('res').close());
-function setFont(v){const r=pos/Math.max(1,maxPos());txt.style.fontSize=v+'px';$('fnto').textContent=v;store.set('fnt',v);setPos(r*maxPos())}
+$('rnext').addEventListener('click',()=>{$('res').close();start()});
+function setFont(v){
+  const r=pos/Math.max(1,maxPos());
+  txt.style.fontSize=v+'px';document.documentElement.style.setProperty('--fs',v+'px');
+  $('fnto').textContent=v;store.set('fnt',v);setPos(r*maxPos());
+}
+function setHint(){
+  $('hint').textContent=voiceMode()
+    ?'O texto anda conforme você fala. Toque no texto para pausar; arraste para pular um trecho.'
+    :'Toque no texto para pausar ou continuar. Arraste para ajustar. Teclado: espaço inicia e pausa, setas mudam a velocidade.';
+}
 function bumpSpeed(d){const s=$('spd');s.value=Math.min(10,Math.max(1,+s.value+d));s.dispatchEvent(new Event('input'))}
 document.addEventListener('keydown',e=>{
   if(e.target.closest?.('input,textarea,select,dialog'))return;
@@ -358,20 +563,21 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='Escape'&&busy()){stopAll()}
   else if(e.key==='ArrowUp'||e.key==='ArrowRight'){e.preventDefault();bumpSpeed(1)}
   else if(e.key==='ArrowDown'||e.key==='ArrowLeft'){e.preventDefault();bumpSpeed(-1)}
-  else if(e.key==='PageDown'){setPos(pos+stage.clientHeight*.4)}
-  else if(e.key==='PageUp'){setPos(pos-stage.clientHeight*.4)}
+  else if(e.key==='PageDown'){setPos(pos+stage.clientHeight*.4);resync()}
+  else if(e.key==='PageUp'){setPos(pos-stage.clientHeight*.4);resync()}
 });
 window.addEventListener('resize',()=>setPos(pos));
 
 /* ---------- Início ---------- */
 $('spd').value=store.get('spd',4);$('spdo').textContent=$('spd').value;
 $('fmt').value=store.get('fmt','v');
+$('mode').value=store.get('mode','voz');
 if(store.get('mir','0')==='1'){document.body.classList.add('mirror');$('mir').setAttribute('aria-pressed','true')}
 cur=0;
 if(location.hash)history.replaceState(null,'',location.pathname+location.search);
 renderTabs();renderText();
 $('fnt').value=store.get('fnt',innerWidth<600?36:52);setFont($('fnt').value);
-syncButtons();
+setHint();syncButtons();
 // Liga a câmera já na abertura, para enquadrar antes de gravar. Se o navegador exigir um toque antes,
 // liga no primeiro toque na tela.
 if(camWanted()){
