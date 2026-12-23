@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 // Se o celular guardou uma página antiga e baixou este script novo, as duas não combinam e os botões
 // param de responder. Nesse caso recarrega a página uma vez, buscando a versão nova.
-const V='12';
+const V='13';
 if(document.querySelector('meta[name=tp-v]')?.content!==V){
   let again=false;try{again=sessionStorage.getItem('tp-rl')===V;sessionStorage.setItem('tp-rl',V)}catch(e){}
   if(!again){location.replace(location.pathname+'?r='+Date.now());throw new Error('recarregando')}
@@ -13,13 +13,23 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const store={get(k,d){try{const v=localStorage.getItem('tp-'+k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem('tp-'+k,v)}catch(e){}}};
 const stage=$('stage'),txt=$('txt'),tabs=$('tabs'),play=$('play'),cnt=$('count'),toastEl=$('toast');
 
-// Textos ficam só nesta aba aberta (sobrevivem a recarregar a página, somem ao fechar).
 // Apaga os textos que versões antigas guardavam no navegador.
 try{localStorage.removeItem('tp-scripts');localStorage.removeItem('tp-cur')}catch(e){}
-let S;
-try{S=JSON.parse(sessionStorage.getItem('tp-scripts')||'[]')}catch(e){S=[]}
-if(!Array.isArray(S))S=[];
-const saveScripts=()=>{try{sessionStorage.setItem('tp-scripts',JSON.stringify(S))}catch(e){}};
+// Os textos ficam guardados no aparelho: o celular recarrega a página sozinho quando você sai do app
+// ou demora, e o texto não pode sumir por isso. Somem só quando você exclui, ou após 24 h sem uso.
+const TXT_KEY='tp-textos',TXT_TTL=24*3600*1000;
+let S=[];
+try{
+  const o=JSON.parse(localStorage.getItem(TXT_KEY)||'null');
+  if(o&&Array.isArray(o.S)&&Date.now()-o.t<TXT_TTL)S=o.S;
+  if(!S.length){const old=JSON.parse(sessionStorage.getItem('tp-scripts')||'[]');if(Array.isArray(old))S=old}
+}catch(e){S=[]}
+const saveScripts=()=>{
+  const j=JSON.stringify({t:Date.now(),S});
+  try{localStorage.setItem(TXT_KEY,j)}catch(e){}
+  try{sessionStorage.setItem('tp-scripts',JSON.stringify(S))}catch(e){}
+};
+if(S.length)saveScripts(); // usar o app renova o prazo
 let cur=0;
 let toastT=0;
 function toast(msg,ms=3500){toastEl.textContent=msg;toastEl.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>toastEl.classList.remove('on'),ms)}
@@ -275,7 +285,12 @@ function hookEnded(s,t){
 }
 let camOpening=null;
 function camOn(){
-  if(stream)return Promise.resolve(true);
+  if(stream){
+    const v=stream.getVideoTracks()[0];
+    if(v&&v.readyState==='live'&&!v.muted)return Promise.resolve(true);
+    if(recording())return Promise.resolve(true);
+    stopTracks(stream);stream=null;cam.srcObject=null; // câmera morta ou congelada: abre de novo
+  }
   if(camOpening)return camOpening; // nunca abre a câmera duas vezes ao mesmo tempo
   camOpening=(async()=>{
     if(!navigator.mediaDevices?.getUserMedia){toast('Este navegador não libera a câmera aqui. Abra pelo endereço https.',6000);return false}
@@ -415,7 +430,17 @@ $('res').addEventListener('close',()=>{
 });
 async function requestWake(){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){wakeLock=null}}
 function releaseWake(){try{wakeLock?.release()}catch(e){}wakeLock=null}
+// Ao sair do app, o celular congela ou desliga a câmera. Ao voltar, religa do zero para o botão
+// Gravar nunca ficar preso numa câmera morta.
+let hiddenAt=0;
+function refreshCam(){
+  if(busy()||starting||$('res').open||!camWanted())return;
+  camOff();camOn();
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)refreshCam()});
 document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){hiddenAt=Date.now();if(!busy()&&!starting&&!$('res').open)camOff()} // solta a câmera fora do app
+  else if(hiddenAt){hiddenAt=0;refreshCam()}
   if(document.visibilityState==='visible'&&busy())requestWake();
   if(document.hidden&&recording())toast('Mantenha o teleprompter na tela durante a gravação.',5000);
 });
