@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 // Se o celular guardou uma página antiga e baixou este script novo, as duas não combinam e os botões
 // param de responder. Nesse caso recarrega a página uma vez, buscando a versão nova.
-const V='16';
+const V='17';
 if(document.querySelector('meta[name=tp-v]')?.content!==V){
   let again=false;try{again=sessionStorage.getItem('tp-rl')===V;sessionStorage.setItem('tp-rl',V)}catch(e){}
   if(!again){location.replace(location.pathname+'?r='+Date.now());throw new Error('recarregando')}
@@ -409,7 +409,9 @@ function finishRec(){
   // Se o navegador não avisar que terminou, monta o vídeo assim mesmo.
   clearTimeout(stopGuard);stopGuard=setTimeout(()=>{if(rec===r)showResult(r)},3000);
 }
-let resUrl='';
+let resUrl='',takeSaved=false,delOnClose=false;
+// Depois de baixar o vídeo, fechar a tela apaga o texto dele da tela principal.
+function markSaved(){takeSaved=true;$('rclose').textContent='Fechar e apagar o texto';dlog('vídeo baixado')}
 function showResult(r){
   if(rec!==r)return; // já tratado
   clearTimeout(stopGuard);
@@ -431,13 +433,19 @@ function showResult(r){
   let file=null;try{file=new File([blob],name,{type})}catch(e){}
   const canShare=!!(file&&navigator.canShare&&navigator.canShare({files:[file]}));
   $('rshare').hidden=!canShare;
-  $('rshare').onclick=()=>navigator.share({files:[file],title:name}).catch(()=>{});
+  takeSaved=false;delOnClose=false;$('rclose').textContent='Descartar';
+  $('rshare').onclick=()=>navigator.share({files:[file],title:name}).then(markSaved).catch(()=>{});
   const dlg=$('res');
   if(dlg.showModal){if(!dlg.open)dlg.showModal()}else dlg.setAttribute('open','');
 }
 $('res').addEventListener('close',()=>{
   const v=$('resv');v.pause();v.removeAttribute('src');v.load();
   if(resUrl){URL.revokeObjectURL(resUrl);resUrl=''}
+  if(delOnClose&&S.length){
+    dlog('texto apagado após baixar: '+S[cur].t);
+    S.splice(cur,1);saveScripts();cur=Math.min(cur,Math.max(0,S.length-1));renderTabs();renderText();
+  }
+  delOnClose=false;
   // Pronto para a próxima tomada: texto no começo e câmera ligada.
   setPos(0);setWord(0);
   if(!stream&&camWanted())camOn();
@@ -605,7 +613,8 @@ $('mir').addEventListener('click',e=>{const on=document.body.classList.toggle('m
 $('fs').addEventListener('click',()=>{try{const d=document;if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen?.()?.catch?.(()=>toast('Tela cheia indisponível neste navegador'))}catch(e){}});
 $('spd').addEventListener('input',e=>{$('spdo').textContent=e.target.value;store.set('spd',e.target.value)});
 $('fnt').addEventListener('input',e=>setFont(e.target.value));
-$('rclose').addEventListener('click',()=>$('res').close());
+$('rclose').addEventListener('click',()=>{delOnClose=takeSaved;$('res').close()});
+$('rdl').addEventListener('click',markSaved);
 $('camstate').addEventListener('click',()=>{dlog('toque no aviso da câmera');store.set('cam','1');camOn();syncButtons();setHint()});
 $('diagb').addEventListener('click',()=>{
   $('diagx').value='Teleprompter v'+V+'\n'+navigator.userAgent+'\ntela '+innerWidth+'x'+innerHeight+' · agora: '+trk(stream)+'\n\n'+LOG.join('\n');
