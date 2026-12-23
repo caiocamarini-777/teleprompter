@@ -2,6 +2,13 @@
 {
 /* ---------- Textos: nada vem pronto. O texto e o título são colocados na mão a cada uso. ---------- */
 const $=id=>document.getElementById(id);
+// Se o celular guardou uma página antiga e baixou este script novo, as duas não combinam e os botões
+// param de responder. Nesse caso recarrega a página uma vez, buscando a versão nova.
+const V='12';
+if(document.querySelector('meta[name=tp-v]')?.content!==V){
+  let again=false;try{again=sessionStorage.getItem('tp-rl')===V;sessionStorage.setItem('tp-rl',V)}catch(e){}
+  if(!again){location.replace(location.pathname+'?r='+Date.now());throw new Error('recarregando')}
+}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem('tp-'+k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem('tp-'+k,v)}catch(e){}}};
 const stage=$('stage'),txt=$('txt'),tabs=$('tabs'),play=$('play'),cnt=$('count'),toastEl=$('toast');
@@ -75,7 +82,9 @@ function tick(t){
     speechWatch(dt);
   }else if(engine==='vad'){
     // Plano B: o texto anda enquanto há voz e para no silêncio.
-    if(talking())setPos(pos+speed()*dt);
+    const tk=talking();
+    if(tk)setPos(pos+speed()*dt);
+    if(tk!==talkingNow){talkingNow=tk;syncButtons()}
   }else{
     setPos(pos+speed()*dt);
     if(pos>=maxPos()){pauseScroll();if(!recording())stopAll();return} // gravando: o texto para no fim e a gravação segue até Concluir
@@ -88,6 +97,7 @@ function pauseScroll(){scrolling=false;syncButtons()}
 /* ---------- Acompanhamento por voz ----------
    1º: reconhecimento de fala do navegador (pt-BR) casa o que você diz com as palavras do texto.
    2º (se o reconhecimento não existir ou falhar): o texto anda enquanto há voz no microfone. */
+let talkingNow=false;
 let engine='auto',recog=null,srBroken=false,srHeardAt=0,voicedS=0;
 let ac=null,an=null,anSrc=null,anBuf=null,noise=.004,lastVoice=0,micExtra=null;
 const getSR=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -200,14 +210,17 @@ async function prepareVoice(){
     tr.addEventListener('mute',()=>{if(engine==='speech'){srBroken=true;toVad('O reconhecimento de voz disputou o microfone com a gravação. Desliguei o reconhecimento: agora o texto anda enquanto você fala.')}});
   }
 }
+// No celular, o reconhecimento de fala do navegador toma o microfone e derruba a câmera/gravação.
+// Por isso, gravando no celular, o texto segue a voz pelo som do microfone da própria gravação.
+const speechAllowed=()=>!(isPhone&&camWanted());
 function beginFollow(){
   if(!voiceMode()){engine='auto';return}
-  if(srStart())engine='speech';
-  else if(an){engine='vad';if(!getSR())toast('Este navegador não reconhece fala. O texto vai andar enquanto você fala e parar quando você para.',6000)}
+  if(speechAllowed()&&srStart())engine='speech';
+  else if(an)engine='vad';
   else{engine='auto';toast('Sem acesso ao microfone para acompanhar a voz. O texto vai rolar sozinho.',6000)}
 }
 function endFollow(){
-  srStop();engine='auto';
+  srStop();engine='auto';talkingNow=false;
   try{anSrc?.disconnect()}catch(e){}anSrc=null;an=null;
   if(micExtra){stopTracks(micExtra);micExtra=null}
   try{ac?.suspend?.()}catch(e){}
@@ -411,6 +424,7 @@ window.addEventListener('unhandledrejection',e=>toast('Erro no app: '+(e.reason?
 
 /* ---------- Fluxo principal ---------- */
 let starting=false;
+const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
 async function start(){
   if(busy()||starting||$('res').open)return; // um toque duplo não dispara duas contagens
   if(!S.length){openEditor(-1);return}
@@ -419,9 +433,10 @@ async function start(){
   const withCam=camWanted();
   let ok=true;
   try{
-    if(withCam)ok=await camOn()&&await ensureAudio();
-    if(ok&&voiceMode())await prepareVoice();
-  }catch(e){ok=false}
+    if(withCam)ok=await withTimeout((async()=>await camOn()&&await ensureAudio())(),15000,'A câmera não respondeu. Feche a aba, abra de novo e permita câmera e microfone.');
+  }catch(e){ok=false;toast(e.message||'Não consegui abrir a câmera.',7000)}
+  // O acompanhamento por voz é opcional: se falhar, a gravação começa assim mesmo.
+  if(ok&&voiceMode()){try{await withTimeout(prepareVoice(),6000,'')}catch(e){}}
   starting=false;
   if(!ok){syncButtons();return}
   // Cada tomada começa do início do texto.
@@ -435,7 +450,8 @@ async function start(){
     if(!session)return;
     let isRec=false;
     if(withCam){
-      if(!stream||!startRec()){stopAll();return}
+      if(!stream){stopAll();toast('O navegador desligou a câmera antes de gravar. Toque em Gravar de novo.',6000);camOn();return}
+      if(!startRec()){stopAll();return}
       isRec=true;
     }
     clockStart(isRec);
@@ -466,12 +482,11 @@ function syncButtons(){
   camb.disabled=starting||busy();
   $('fmt').disabled=!camWanted()||busy()||starting;
   $('mode').disabled=busy()||starting;
-  $('spdl').hidden=voiceMode()&&!busy();
   $('lpause').textContent=scrolling?'❚❚ Pausar texto':'▶ Continuar texto';
   $('lstop').textContent=rc?'■ Concluir gravação':'■ Parar';
   const vs=$('vstat');
   vs.hidden=!(session&&voiceMode());
-  vs.textContent=engine==='speech'?'🎙 Seguindo sua fala':engine==='vad'?'🎙 Anda enquanto você fala':'Rolagem automática';
+  vs.textContent=engine==='speech'?'🎙 Seguindo sua fala':engine==='vad'?(talkingNow?'🎙 Ouvindo você':'🎙 Esperando você falar'):'Rolagem automática';
   vs.classList.toggle('off',!scrolling);
 }
 
@@ -536,7 +551,7 @@ $('back').addEventListener('click',()=>{if(!busy()){pauseScroll();setPos(0);setW
 camb.addEventListener('click',()=>{
   const on=!camWanted();store.set('cam',on?'1':'0');
   if(on)camOn();else camOff();
-  syncButtons();
+  syncButtons();setHint();
 });
 $('fmt').addEventListener('change',e=>{store.set('fmt',e.target.value);if(stream&&!busy()){camOff();camOn()}});
 $('mode').addEventListener('change',e=>{store.set('mode',e.target.value);syncButtons();setHint()});
@@ -553,7 +568,7 @@ function setFont(v){
 }
 function setHint(){
   $('hint').textContent=voiceMode()
-    ?'O texto anda conforme você fala. Toque no texto para pausar; arraste para pular um trecho.'
+    ?(speechAllowed()?'O texto anda conforme você fala. Toque no texto para pausar; arraste para pular um trecho.':'O texto anda enquanto você fala e para quando você para. A velocidade ajusta o ritmo.')
     :'Toque no texto para pausar ou continuar. Arraste para ajustar. Teclado: espaço inicia e pausa, setas mudam a velocidade.';
 }
 function bumpSpeed(d){const s=$('spd');s.value=Math.min(10,Math.max(1,+s.value+d));s.dispatchEvent(new Event('input'))}
