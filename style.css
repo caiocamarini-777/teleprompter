@@ -102,3 +102,4 @@ dialog::backdrop{background:rgba(12,18,22,.8)}
 a.b{color:var(--ink)}
 #diagx{font:12px/1.4 ui-monospace,Menlo,monospace}
 .dlg p{margin:0}
+.b.camstate{border-color:var(--amber);color:var(--amber);padding:10px 14px;line-height:1.35;text-align:center;white-space:normal}

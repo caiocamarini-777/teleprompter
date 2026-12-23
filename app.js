@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 // Se o celular guardou uma página antiga e baixou este script novo, as duas não combinam e os botões
 // param de responder. Nesse caso recarrega a página uma vez, buscando a versão nova.
-const V='14';
+const V='15';
 if(document.querySelector('meta[name=tp-v]')?.content!==V){
   let again=false;try{again=sessionStorage.getItem('tp-rl')===V;sessionStorage.setItem('tp-rl',V)}catch(e){}
   if(!again){location.replace(location.pathname+'?r='+Date.now());throw new Error('recarregando')}
@@ -318,7 +318,7 @@ function hookEnded(s,t){
     else if(t.kind==='video')camOff();
   });
 }
-let camOpening=null;
+let camOpening=null,camErr='';
 function camOn(){
   if(stream){
     const v=stream.getVideoTracks()[0];
@@ -329,10 +329,11 @@ function camOn(){
   if(camOpening)return camOpening; // nunca abre a câmera duas vezes ao mesmo tempo
   camOpening=(async()=>{
     if(!navigator.mediaDevices?.getUserMedia){toast('Este navegador não libera a câmera aqui. Abra pelo endereço https.',6000);return false}
-    let s;dlog('abrindo câmera');
+    let s;dlog('abrindo câmera');camErr='';syncButtons();
     try{s=await getStream()}
     catch(e){
       cam.srcObject=null;camwrap.hidden=true;dlog('falha câmera: '+e.name+' '+e.message);
+      camErr=e.name==='NotAllowedError'?'Câmera bloqueada pelo navegador. Toque aqui para tentar de novo. Se não abrir, libere câmera e microfone para este site nos ajustes do navegador.':'A câmera não abriu ('+(e.name||'erro')+'). Toque aqui para tentar de novo.';
       toast(e.name==='NotAllowedError'?'Permissão da câmera negada. Libere câmera e microfone nas configurações do navegador.':'Não consegui abrir a câmera: '+(e.message||e.name),6000);
       return false;
     }
@@ -341,6 +342,7 @@ function camOn(){
     watchFrames();
     return true;
   })().finally(()=>{camOpening=null;syncButtons()});
+  syncButtons();
   return camOpening;
 }
 function camOff(){
@@ -512,6 +514,10 @@ function togglePlay(){busy()?stopAll():start()}
 function toggleScroll(){if(countT||!session)return;scrolling?pauseScroll():resumeScroll()}
 function syncButtons(){
   document.body.classList.toggle('camon',!!stream);
+  // Aviso visível sempre que a câmera não está na tela, com o motivo e um toque para resolver.
+  const cs=$('camstate');
+  cs.hidden=!!stream||busy();
+  cs.textContent=!camWanted()?'A câmera está desligada. Toque aqui para ligar.':camOpening?'Abrindo câmera… se o navegador perguntar, toque em Permitir.':camErr||'A câmera não está ligada. Toque aqui para ligar.';
   document.body.classList.toggle('voz',voiceMode());
   const rc=recording()||(countT&&camWanted());
   play.textContent=starting?'Abrindo câmera…':busy()?'■ Concluir':(camWanted()?'● Gravar':'▶ Começar');
@@ -600,6 +606,7 @@ $('fs').addEventListener('click',()=>{try{const d=document;if(d.fullscreenElemen
 $('spd').addEventListener('input',e=>{$('spdo').textContent=e.target.value;store.set('spd',e.target.value)});
 $('fnt').addEventListener('input',e=>setFont(e.target.value));
 $('rclose').addEventListener('click',()=>$('res').close());
+$('camstate').addEventListener('click',()=>{dlog('toque no aviso da câmera');store.set('cam','1');camOn();syncButtons();setHint()});
 $('diagb').addEventListener('click',()=>{
   $('diagx').value='Teleprompter v'+V+'\n'+navigator.userAgent+'\ntela '+innerWidth+'x'+innerHeight+' · agora: '+trk(stream)+'\n\n'+LOG.join('\n');
   $('diag').showModal();
