@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 // Se o celular guardou uma página antiga e baixou este script novo, as duas não combinam e os botões
 // param de responder. Nesse caso recarrega a página uma vez, buscando a versão nova.
-const V='15';
+const V='16';
 if(document.querySelector('meta[name=tp-v]')?.content!==V){
   let again=false;try{again=sessionStorage.getItem('tp-rl')===V;sessionStorage.setItem('tp-rl',V)}catch(e){}
   if(!again){location.replace(location.pathname+'?r='+Date.now());throw new Error('recarregando')}
@@ -644,6 +644,8 @@ $('mode').value=store.get('mode','voz');
 if(store.get('mir','0')==='1'){document.body.classList.add('mirror');$('mir').setAttribute('aria-pressed','true')}
 cur=0;
 if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+// O app sempre abre com a câmera ligada: desligar vale só até fechar ou recarregar a página.
+store.set('cam','1');
 dlog('--- app aberto v'+V+' ---');
 renderTabs();renderText();
 $('fnt').value=store.get('fnt',innerWidth<600?36:52);setFont($('fnt').value);
