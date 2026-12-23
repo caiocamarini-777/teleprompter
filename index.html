@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="tp-v" content="13">
+<meta name="tp-v" content="14">
 <meta name="theme-color" content="#0C1216">
 <title>Teleprompter Oxyn</title>
 <link rel="icon" href="assets/img/favicon.png">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Teleprompter">
 <link rel="preload" href="assets/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <header class="top"><img class="logo" src="assets/img/logo-oxyn-branco.png" alt="Oxyn Group" width="90" height="32"><nav class="tabs" id="tabs" aria-label="Roteiros"></nav></header>
@@ -52,6 +52,7 @@
     </select>
     <button class="b" id="mir" aria-pressed="false">Espelhar</button>
     <button class="b" id="fs">Tela cheia</button>
+    <button class="b" id="diagb">Diagnóstico</button>
   </div>
   <div class="row">
     <label class="sl" id="spdl">Velocidade <input id="spd" type="range" min="1" max="10" step="1" value="4"><output id="spdo">4</output></label>
@@ -93,6 +94,18 @@
   </div>
 </dialog>
 
-<script src="app.js?v=13"></script>
+<dialog id="diag">
+  <form method="dialog" class="dlg">
+    <h2>Diagnóstico</h2>
+    <p class="muted">Se algo falhar, toque em Copiar e cole na conversa (ou mande um print desta tela).</p>
+    <textarea id="diagx" rows="14" readonly></textarea>
+    <div class="row end">
+      <button class="b" type="button" id="diagc">Copiar</button>
+      <button class="b go" value="ok">Fechar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js?v=14"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 // Se o celular guardou uma página antiga e baixou este script novo, as duas não combinam e os botões
 // param de responder. Nesse caso recarrega a página uma vez, buscando a versão nova.
-const V='13';
+const V='14';
 if(document.querySelector('meta[name=tp-v]')?.content!==V){
   let again=false;try{again=sessionStorage.getItem('tp-rl')===V;sessionStorage.setItem('tp-rl',V)}catch(e){}
   if(!again){location.replace(location.pathname+'?r='+Date.now());throw new Error('recarregando')}
@@ -32,7 +32,15 @@ const saveScripts=()=>{
 if(S.length)saveScripts(); // usar o app renova o prazo
 let cur=0;
 let toastT=0;
-function toast(msg,ms=3500){toastEl.textContent=msg;toastEl.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>toastEl.classList.remove('on'),ms)}
+// Registro de diagnóstico: o que o app fez, passo a passo, para mostrar no botão "Diagnóstico".
+let LOG=[];try{LOG=JSON.parse(sessionStorage.getItem('tp-log')||'[]')}catch(e){}
+function dlog(m){
+  const d=new Date();
+  LOG.push(d.toTimeString().slice(0,8)+' '+m);if(LOG.length>80)LOG=LOG.slice(-80);
+  try{sessionStorage.setItem('tp-log',JSON.stringify(LOG))}catch(e){}
+}
+const trk=s=>s?s.getTracks().map(t=>t.kind[0]+':'+t.readyState+(t.muted?'/mudo':'')).join(' '):'sem câmera';
+function toast(msg,ms=3500){dlog('AVISO: '+msg);toastEl.textContent=msg;toastEl.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>toastEl.classList.remove('on'),ms)}
 
 /* ---------- Palavras: cada palavra do texto vira um alvo para o acompanhamento por voz ---------- */
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'');
@@ -206,6 +214,31 @@ function toVad(msg){
   toast(msg,7000);syncButtons();
 }
 // Prepara o medidor de voz (no gesto do usuário, exigência do iPhone para o áudio).
+// Gravando no celular: liga o medidor de voz 1 s depois do início da gravação, sem pedir microfone de
+// novo. Se o medidor não funcionar ou mexer na câmera/microfone, é desligado e o texto rola sozinho.
+let meterT=0;
+function lateMeter(){
+  clearTimeout(meterT);
+  meterT=setTimeout(()=>{
+    if(!session||engine!=='vad'||!recording())return;
+    const tr=stream?.getAudioTracks().find(t=>t.readyState==='live');
+    try{ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume?.()}catch(e){ac=null}
+    if(ac&&tr)setupMeter(tr);
+    dlog('medidor de voz: '+(an?'ligado, áudio '+ac.state:'não ligou'));
+    if(!an)return vadFail();
+    const bad=()=>{if(session&&engine==='vad'){dlog('medidor mexeu na captura');vadFail()}};
+    stream.getTracks().forEach(t=>t.addEventListener('mute',bad,{once:true}));
+    meterT=setTimeout(()=>{if(session&&engine==='vad'&&ac&&ac.state!=='running'){dlog('áudio do medidor '+ac.state);vadFail()}},2000);
+  },1000);
+}
+function vadFail(){
+  if(engine!=='vad')return;
+  engine='auto';
+  try{anSrc?.disconnect()}catch(e){}anSrc=null;an=null;
+  try{ac?.close?.()}catch(e){}ac=null;
+  toast('Neste aparelho não deu para acompanhar a voz durante a gravação. O texto vai rolar sozinho, na velocidade escolhida.',7000);
+  syncButtons();
+}
 function audioUnlock(){
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume?.()}catch(e){ac=null}
 }
@@ -226,11 +259,12 @@ const speechAllowed=()=>!(isPhone&&camWanted());
 function beginFollow(){
   if(!voiceMode()){engine='auto';return}
   if(speechAllowed()&&srStart())engine='speech';
-  else if(an)engine='vad';
+  else if(an||!speechAllowed())engine='vad'; // no celular o medidor liga depois que a gravação começa
   else{engine='auto';toast('Sem acesso ao microfone para acompanhar a voz. O texto vai rolar sozinho.',6000)}
 }
 function endFollow(){
-  srStop();engine='auto';talkingNow=false;
+  srStop();engine='auto';talkingNow=false;clearTimeout(meterT);
+  if(!speechAllowed()){try{ac?.close?.()}catch(e){}ac=null}
   try{anSrc?.disconnect()}catch(e){}anSrc=null;an=null;
   if(micExtra){stopTracks(micExtra);micExtra=null}
   try{ac?.suspend?.()}catch(e){}
@@ -279,6 +313,7 @@ async function getStream(){
 function hookEnded(s,t){
   t.addEventListener('ended',()=>{
     if(stream!==s)return; // faixa de uma câmera antiga
+    dlog(t.kind+' encerrado pelo navegador');
     if(recording()){toast('A câmera ou o microfone foi desligado. Salvei o que foi gravado.',6000);finishRec()}
     else if(t.kind==='video')camOff();
   });
@@ -287,22 +322,22 @@ let camOpening=null;
 function camOn(){
   if(stream){
     const v=stream.getVideoTracks()[0];
-    if(v&&v.readyState==='live'&&!v.muted)return Promise.resolve(true);
+    if(v&&v.readyState==='live')return Promise.resolve(true);
     if(recording())return Promise.resolve(true);
     stopTracks(stream);stream=null;cam.srcObject=null; // câmera morta ou congelada: abre de novo
   }
   if(camOpening)return camOpening; // nunca abre a câmera duas vezes ao mesmo tempo
   camOpening=(async()=>{
     if(!navigator.mediaDevices?.getUserMedia){toast('Este navegador não libera a câmera aqui. Abra pelo endereço https.',6000);return false}
-    let s;
+    let s;dlog('abrindo câmera');
     try{s=await getStream()}
     catch(e){
-      cam.srcObject=null;camwrap.hidden=true;
+      cam.srcObject=null;camwrap.hidden=true;dlog('falha câmera: '+e.name+' '+e.message);
       toast(e.name==='NotAllowedError'?'Permissão da câmera negada. Libere câmera e microfone nas configurações do navegador.':'Não consegui abrir a câmera: '+(e.message||e.name),6000);
       return false;
     }
-    stream=s;
-    s.getTracks().forEach(t=>hookEnded(s,t));
+    stream=s;dlog('câmera aberta '+cam.videoWidth+'x'+cam.videoHeight+' '+trk(s));
+    s.getTracks().forEach(t=>{hookEnded(s,t);t.addEventListener('mute',()=>dlog(t.kind+' ficou mudo'));t.addEventListener('unmute',()=>dlog(t.kind+' voltou'))});
     watchFrames();
     return true;
   })().finally(()=>{camOpening=null;syncButtons()});
@@ -312,27 +347,6 @@ function camOff(){
   if(recording())return;
   if(stream)stopTracks(stream);
   stream=null;cam.srcObject=null;camwrap.hidden=true;cancelAnimationFrame(frameWatch);syncButtons();
-}
-// Entre uma tomada e outra a câmera fica ligada; só o microfone é solto (para o vídeo gravado tocar
-// com som normal no celular) e religado na próxima gravação.
-function dropAudio(){
-  if(!stream)return;
-  stream.getAudioTracks().forEach(t=>{t.stop();try{stream.removeTrack(t)}catch(e){}});
-}
-async function ensureAudio(){
-  if(!stream)return false;
-  if(stream.getAudioTracks().some(t=>t.readyState==='live'))return true;
-  try{
-    const a=await navigator.mediaDevices.getUserMedia({audio:AUDIO});
-    const t=a.getAudioTracks()[0];
-    if(!t)throw new Error('sem microfone');
-    stream.addTrack(t);hookEnded(stream,t);
-    return true;
-  }catch(e){
-    // Se não der para religar só o microfone, reabre câmera e microfone juntos.
-    camOff();
-    return camOn();
-  }
 }
 // Vigia de quadros: avisa se a câmera parar de mandar imagem (o sintoma "trava e fica só o áudio").
 function watchFrames(){
@@ -364,7 +378,7 @@ function startRec(){
     catch(e){err=e;r=null}
   }
   if(!r){toast('Não consegui iniciar a gravação: '+(err?.message||err?.name||'erro desconhecido'),7000);return false}
-  rec=r;
+  rec=r;dlog('gravando '+(r.mimeType||'tipo padrão')+' '+trk(stream));
   r.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   r.onstop=()=>showResult(r);
   r.onerror=e=>{toast('Erro na gravação: '+(e.error?.message||'desconhecido'),6000)};
@@ -399,9 +413,9 @@ function showResult(r){
   clearTimeout(stopGuard);
   const full=r.mimeType||chunks[0]?.type||'video/mp4';
   const type=full.split(';')[0]||'video/mp4';
-  const blob=new Blob(chunks,{type});chunks=[];rec=null;
+  const blob=new Blob(chunks,{type});dlog('gravação encerrada: '+chunks.length+' pedaços, '+(blob.size/1048576).toFixed(2)+' MB');chunks=[];rec=null;
   stopAll();
-  dropAudio();
+  camOff(); // solta câmera e microfone antes de tocar o vídeo; reabrem ao fechar esta tela
   if(!blob.size){toast('Nada foi gravado. Tente de novo.',5000);return}
   const ext=type.includes('mp4')?'mp4':'webm';
   const name=`${(S[cur]?.t||'video').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').toLowerCase()||'video'}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.${ext}`;
@@ -424,27 +438,27 @@ $('res').addEventListener('close',()=>{
   if(resUrl){URL.revokeObjectURL(resUrl);resUrl=''}
   // Pronto para a próxima tomada: texto no começo e câmera ligada.
   setPos(0);setWord(0);
-  if(stream){cam.play().catch(()=>{});lastFrame=performance.now()}
-  else if(camWanted())camOn();
+  if(!stream&&camWanted())camOn();
   syncButtons();
 });
 async function requestWake(){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){wakeLock=null}}
 function releaseWake(){try{wakeLock?.release()}catch(e){}wakeLock=null}
 // Ao sair do app, o celular congela ou desliga a câmera. Ao voltar, religa do zero para o botão
 // Gravar nunca ficar preso numa câmera morta.
-let hiddenAt=0;
 function refreshCam(){
   if(busy()||starting||$('res').open||!camWanted())return;
+  const v=stream?.getVideoTracks()[0];
+  if(stream&&v&&v.readyState==='live'){cam.play().catch(()=>{});return} // câmera viva: não mexe
   camOff();camOn();
 }
-window.addEventListener('pageshow',e=>{if(e.persisted)refreshCam()});
+window.addEventListener('pageshow',e=>{if(e.persisted){dlog('página restaurada');refreshCam()}});
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){hiddenAt=Date.now();if(!busy()&&!starting&&!$('res').open)camOff()} // solta a câmera fora do app
-  else if(hiddenAt){hiddenAt=0;refreshCam()}
+  dlog(document.hidden?'saiu do app':'voltou ao app '+trk(stream));
+  if(!document.hidden)refreshCam();
   if(document.visibilityState==='visible'&&busy())requestWake();
   if(document.hidden&&recording())toast('Mantenha o teleprompter na tela durante a gravação.',5000);
 });
-window.addEventListener('error',e=>toast('Erro no app: '+(e.message||'desconhecido'),8000));
+window.addEventListener('error',e=>toast((dlog('ERRO '+(e.filename||'').split('/').pop()+':'+e.lineno),'')+'Erro no app: '+(e.message||'desconhecido'),8000));
 window.addEventListener('unhandledrejection',e=>toast('Erro no app: '+(e.reason?.message||e.reason||'desconhecido'),8000));
 
 /* ---------- Fluxo principal ---------- */
@@ -452,16 +466,17 @@ let starting=false;
 const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
 async function start(){
   if(busy()||starting||$('res').open)return; // um toque duplo não dispara duas contagens
+  dlog('toque em Gravar: textos='+S.length+' câmera='+(camWanted()?trk(stream):'desligada')+' modo='+$('mode').value);
   if(!S.length){openEditor(-1);return}
-  if(voiceMode())audioUnlock();
+  if(voiceMode()&&speechAllowed())audioUnlock();
   starting=true;syncButtons();
   const withCam=camWanted();
   let ok=true;
   try{
-    if(withCam)ok=await withTimeout((async()=>await camOn()&&await ensureAudio())(),15000,'A câmera não respondeu. Feche a aba, abra de novo e permita câmera e microfone.');
+    if(withCam)ok=await withTimeout(camOn(),15000,'A câmera não respondeu. Feche a aba, abra de novo e permita câmera e microfone.');
   }catch(e){ok=false;toast(e.message||'Não consegui abrir a câmera.',7000)}
   // O acompanhamento por voz é opcional: se falhar, a gravação começa assim mesmo.
-  if(ok&&voiceMode()){try{await withTimeout(prepareVoice(),6000,'')}catch(e){}}
+  if(ok&&voiceMode()&&speechAllowed()){try{await withTimeout(prepareVoice(),6000,'')}catch(e){}}
   starting=false;
   if(!ok){syncButtons();return}
   // Cada tomada começa do início do texto.
@@ -479,6 +494,7 @@ async function start(){
       if(!startRec()){stopAll();return}
       isRec=true;
     }
+    if(isRec&&engine==='vad'&&!an)lateMeter();
     clockStart(isRec);
     resumeScroll();
   },1000);
@@ -499,7 +515,6 @@ function syncButtons(){
   document.body.classList.toggle('voz',voiceMode());
   const rc=recording()||(countT&&camWanted());
   play.textContent=starting?'Abrindo câmera…':busy()?'■ Concluir':(camWanted()?'● Gravar':'▶ Começar');
-  play.disabled=starting;
   $('editb').hidden=!S.length;
   $('newb').textContent=S.length?'＋ Colar texto novo':'＋ Colar texto do vídeo';
   camb.setAttribute('aria-pressed',camWanted());
@@ -585,6 +600,13 @@ $('fs').addEventListener('click',()=>{try{const d=document;if(d.fullscreenElemen
 $('spd').addEventListener('input',e=>{$('spdo').textContent=e.target.value;store.set('spd',e.target.value)});
 $('fnt').addEventListener('input',e=>setFont(e.target.value));
 $('rclose').addEventListener('click',()=>$('res').close());
+$('diagb').addEventListener('click',()=>{
+  $('diagx').value='Teleprompter v'+V+'\n'+navigator.userAgent+'\ntela '+innerWidth+'x'+innerHeight+' · agora: '+trk(stream)+'\n\n'+LOG.join('\n');
+  $('diag').showModal();
+});
+$('diagc').addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText($('diagx').value);toast('Copiado. Cole na conversa.')}catch(e){$('diagx').select();toast('Selecione o texto e copie.')}
+});
 $('rnext').addEventListener('click',()=>{$('res').close();start()});
 function setFont(v){
   const r=pos/Math.max(1,maxPos());
@@ -615,6 +637,7 @@ $('mode').value=store.get('mode','voz');
 if(store.get('mir','0')==='1'){document.body.classList.add('mirror');$('mir').setAttribute('aria-pressed','true')}
 cur=0;
 if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+dlog('--- app aberto v'+V+' ---');
 renderTabs();renderText();
 $('fnt').value=store.get('fnt',innerWidth<600?36:52);setFont($('fnt').value);
 setHint();syncButtons();
